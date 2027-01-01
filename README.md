@@ -76,9 +76,8 @@ Les signaux haute fréquence sont résumés **par cycle** à l’aide de statist
 ### 4️⃣ Modélisation
 - Séparation temporelle des données (pas de shuffle)
 - Modèles testés :
-  - Logistic Regression
   - Random Forest
-  - Gradient Boosting
+  - XGBoost
 
 ### 5️⃣ Évaluation
 - Accuracy
@@ -90,8 +89,21 @@ Les signaux haute fréquence sont résumés **par cycle** à l’aide de statist
 
 ## 📈 Résultats
 
-Exemple de résultats obtenus sur le jeu de test :
+Entraînement sur les 2000 premiers cycles, test sur les 205 derniers. Chiffres de `05_entrainement_model.ipynb`.
 
+| Modèle | Bonnes réponses | Pannes détectées | AUC |
+|---|---|---|---|
+| Random Forest | 88,3 % (181 sur 205) | 108 sur 132 | 0,986 |
+| **XGBoost** | **97,1 % (199 sur 205)** | **126 sur 132** | **0,999** |
 
+XGBoost se trompe 6 fois : ce sont 6 pannes non vues. Il ne lance aucune fausse alerte.
 
+![Matrices de confusion XGBoost](confusion_matrices_xgb_comparison.png)
 
+**Limite :** les réglages finaux de XGBoost ont été choisis sur ces mêmes 205 cycles. Avant ces réglages, il obtenait déjà 97,1 %.
+
+## 🖥️ Application
+
+[Ouvrir l'application Streamlit](https://maintenace-predictive-valve.streamlit.app/)
+
+Elle montre tout le parcours, de l'import des capteurs au résultat. **La prédiction y est simulée pour la démonstration** : le modèle entraîné n'y est pas encore branché.

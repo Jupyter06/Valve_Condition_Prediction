@@ -397,7 +397,9 @@ zero_var_features = X.columns[X.std() == 0]
 X = X.drop(columns=zero_var_features)
 ```
 
-**Résultat** : Aucune feature supprimée (variance > 0 pour toutes)
+**Résultat** : Aucune feature supprimée à cette étape (variance > 0 pour toutes)
+
+Ensuite, 50 features trop corrélées (> 0,95) sont retirées, puis seules celles dont l'importance dépasse 0,005 sont gardées : **33 features** pour l'entraînement.
 
 ---
 
@@ -405,15 +407,13 @@ X = X.drop(columns=zero_var_features)
 
 ### 8.1 Split Train/Test
 
-**Configuration** :
-- **Train** : 80% (1764 cycles)
-- **Test** : 20% (441 cycles)
-- **Stratification** : Oui (conservation des proportions de classes)
+**Configuration** : split temporel, sans mélange des cycles
+- **Train** : les 2000 premiers cycles
+- **Test** : les 205 derniers cycles (132 en panne, 73 en bon état)
 
 ```python
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42, stratify=y
-)
+train_df = df.iloc[:2000, :]
+test_df = df.iloc[2000:, :]
 ```
 
 ### 8.2 Modèles Sélectionnés
@@ -428,9 +428,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 **Hyperparamètres** :
 ```python
 RandomForestClassifier(
-    n_estimators=200,      # Nombre d'arbres
-    max_depth=20,          # Profondeur max
-    min_samples_split=5,   # Split minimum
+    n_estimators=100,      # Nombre d'arbres
     random_state=42
 )
 ```
@@ -451,12 +449,9 @@ RandomForestClassifier(
 **Hyperparamètres** :
 ```python
 XGBClassifier(
-    n_estimators=100,
-    max_depth=10,
-    learning_rate=0.1,
-    subsample=0.8,
-    colsample_bytree=0.8,
-    random_state=42
+    n_estimators=150,
+    max_depth=9,
+    learning_rate=0.3
 )
 ```
 
@@ -488,83 +483,31 @@ XGBClassifier(
 
 ### 9.1 Résultats des Modèles
 
-#### **Random Forest**
+Résultats sur les 205 cycles de test, calculés dans `05_entrainement_model.ipynb`.
 
-| Métrique | Score | Interprétation |
-|----------|-------|----------------|
-| **Accuracy** | 96.59% | 426/441 prédictions correctes |
-| **F2-Score** | 97.30% | Excellent équilibre Recall/Precision |
-| **Recall** | 98.20% | 98% des défaillances détectées |
-| **Precision** | 96.40% | 96% des alarmes sont vraies |
-| **ROC-AUC** | 98.90% | Excellente discrimination |
+| Métrique | Random Forest | XGBoost |
+|----------|---------------|---------|
+| **Accuracy** | 88.3% (181/205) | 97.1% (199/205) |
+| **Pannes détectées** | 81.8% (108/132) | 95.5% (126/132) |
+| **Fausses alertes** | 0 | 0 |
+| **F2-Score** (classe « valve OK ») | 93.8% | 98.4% |
+| **ROC-AUC** | 0.986 | 0.999 |
 
-**Matrice de Confusion** :
+**Matrice de Confusion, XGBoost** :
 ```
                 Prédiction
 Vérité      Non-Opt    Optimal
-Non-Opt        210         6
-Optimal          9       216
-```
-
-#### **XGBoost**
-
-| Métrique | Score | Interprétation |
-|----------|-------|----------------|
-| **Accuracy** | 97.00% | 428/441 prédictions correctes |
-| **F2-Score** | 97.53% | Légèrement meilleur que RF |
-| **Recall** | 98.50% | 98.5% des défaillances détectées |
-| **Precision** | 96.70% | 96.7% des alarmes sont vraies |
-| **ROC-AUC** | 99.20% | Excellente discrimination |
-
-**Matrice de Confusion** :
-```
-                Prédiction
-Vérité      Non-Opt    Optimal
-Non-Opt        212         4
-Optimal          9       216
+Non-Opt        126         6
+Optimal          0        73
 ```
 
 ### 9.2 Comparaison des Modèles
 
-**XGBoost est légèrement meilleur** sur toutes les métriques :
-- **+0.41%** Accuracy
-- **+0.23%** F2-Score
-- **+0.30%** Recall
-- **+0.30%** ROC-AUC
+**XGBoost est nettement meilleur** : 6 erreurs contre 24 pour Random Forest. Dans les deux cas, toutes les erreurs sont des pannes non vues.
 
-**Conclusion** : Les deux modèles sont excellents, XGBoost a un léger avantage.
+### 9.3 Limite de l'évaluation
 
-### 9.3 Analyse de l'Importance des Features
-
-**Top 10 Features (Random Forest)** :
-
-1. **EPS1_temp_trend** (8.2%) : Tendance de la puissance moteur
-2. **TS3_seg_evolution** (6.7%) : Évolution thermique
-3. **PS2_stat_std** (5.9%) : Variabilité de pression
-4. **FS2_temp_stability** (5.1%) : Stabilité du débit
-5. **EPS1_stat_mean** (4.8%) : Puissance moyenne
-6. **TS1_temp_trend** (4.3%) : Tendance température 1
-7. **VS1_freq_spectral_energy** (3.9%) : Énergie vibratoire
-8. **PS1_seg_evolution** (3.7%) : Évolution pression 1
-9. **FS1_temp_autocorr** (3.5%) : Autocorrélation débit
-10. **TS4_stat_range** (3.2%) : Étendue température 4
-
-**Observations** :
-- Les **features temporelles** (trend, evolution) dominent
-- L'**EPS1** (puissance) est le capteur le plus important
-- Les **températures** (TS1, TS3, TS4) sont très discriminantes
-- Les **features fréquentielles** (VS1) contribuent significativement
-
-### 9.4 Validation Croisée
-
-**5-Fold Cross-Validation** sur le train set :
-
-| Modèle | CV F2-Score moyen | Écart-type |
-|--------|-------------------|------------|
-| Random Forest | 97.12% | ±0.85% |
-| XGBoost | 97.45% | ±0.62% |
-
-**Conclusion** : Modèles stables et peu sensibles au découpage des données.
+Les hyperparamètres finaux de XGBoost ont été choisis sur ces mêmes 205 cycles. Le score peut donc être un peu optimiste. Avant ces réglages, XGBoost obtenait déjà 97.1% d'accuracy.
 
 ---
 
@@ -624,17 +567,17 @@ Développer une **interface web interactive** permettant à des non-experts d'ut
 
 Ce projet a démontré la **faisabilité et l'efficacité** de l'utilisation du Machine Learning pour la maintenance prédictive de valves hydrauliques.
 
-**Objectifs atteints** :
-- ✅ **Accuracy de 97%** (objectif : ≥95%)
-- ✅ **Recall de 98.5%** (objectif : ≥98%)
-- ✅ **F2-Score de 97.5%** (objectif : ≥95%)
+**Bilan des objectifs** :
+- ✅ **Accuracy de 97.1%** (objectif : ≥95%)
+- ❌ **95.5% des pannes détectées** (objectif : ≥98%, non atteint)
+- ✅ **F2-Score de 98.4%** sur la classe « valve OK » (objectif : ≥95%)
 - ✅ Application web fonctionnelle et intuitive
 
 **Points forts** :
 1. **Approche hybride** : Combinaison de 4 types de features complémentaires
 2. **Robustesse** : Gestion des capteurs à variance nulle (PS4)
-3. **Performance** : Résultats excellents sur toutes les métriques
-4. **Déploiement** : Application web opérationnelle
+3. **Performance** : 97.1% de bonnes réponses avec XGBoost, sans fausse alerte
+4. **Démonstration** : application web en ligne, avec une prédiction simulée
 
 ### 11.2 Contributions Principales
 
@@ -690,7 +633,7 @@ Ce projet démontre que le **Machine Learning**, combiné à une méthodologie r
 
 L'approche hybride (statistiques + temporelles + fréquentielles + segmentation) s'est révélée **particulièrement efficace** pour capturer les patterns complexes des signaux multi-capteurs.
 
-Avec une **accuracy de 97%** et un **recall de 98.5%**, le système est prêt pour un déploiement pilote en environnement industriel.
+Avec une **accuracy de 97.1%** et **95.5% des pannes détectées**, les résultats sont encourageants. Avant un essai réel, il reste à brancher le modèle entraîné dans l'application et à réduire les pannes non vues.
 
 Les perspectives d'amélioration, notamment l'ajout de Deep Learning et l'intégration IoT, ouvrent la voie vers un système de maintenance prédictive de **niveau 4.0** totalement autonome.
 
